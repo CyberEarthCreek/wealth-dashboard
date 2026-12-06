@@ -1,0 +1,212 @@
+import { NextResponse } from 'next/server';
+import {
+  UnifiedDashboardData,
+  UnifiedHolding,
+  ClosedHistoryItem,
+  HistoryPoint,
+} from '@/types/portfolio';
+
+export async function GET() {
+  const fundUrl = `${process.env.FUND_API_URL}?token=${process.env.FUND_API_TOKEN}`;
+  const usUrl = `${process.env.US_API_URL}?token=${process.env.US_API_TOKEN}`;
+
+  try {
+    const [fundRes, usRes] = await Promise.all([
+      fetch(fundUrl, { cache: 'no-store' }),
+      fetch(usUrl, { cache: 'no-store' }),
+    ]);
+
+    if (!fundRes.ok || !usRes.ok) {
+      throw new Error(`Upstream API error: Fund(${fundRes.status}), US(${usRes.status})`);
+    }
+
+    const [fundJson, usJson] = await Promise.all([fundRes.json(), usRes.json()]);
+
+    if (fundJson.status !== 'success' || usJson.status !== 'success') {
+      throw new Error('Invalid payload status from Google Apps Script');
+    }
+
+    const fxRate = Number(usJson.meta?.usdThbRate) || 34.05;
+
+    // 1. Normalize US Holdings (รับค่า Sector จริงจาก Apps Script)
+    const usHoldings: UnifiedHolding[] = (usJson.activeHoldings || []).map((item: any) => ({
+      id: item.id,
+      symbol: item.symbol,
+      portfolio: item.portfolio === 'Dividend Port' ? 'Dividend Port' : 'Growth Port',
+      assetClass: item.sector || (item.portfolio === 'Dividend Port' ? 'US Dividend' : 'US Growth'),
+      shares: Number(item.shares) || 0,
+      costTHB: Number(item.costTHB) || 0,
+      costUSD: Number(item.costUSD) || 0,
+      avgCostNative: Number(item.avgCostUSD) || 0,
+      currentPriceNative: Number(item.currentPriceUSD) || 0,
+      nativeCurrency: 'USD',
+      valueTHB: Number(item.valueTHB) || 0,
+      valueUSD: Number(item.valueUSD) || 0,
+      unrealizedPL_THB: Number(item.unrealizedPL_THB) || 0,
+      unrealizedPL_USD: Number(item.unrealizedPL_USD) || 0,
+      unrealizedPct: Number(item.unrealizedPct) || 0,
+      actualWeightPct: Number(item.actualPct) || 0,
+      globalWeightPct: 0,
+      expectedPct: Number(item.expectedPct) || 0,
+      upperPct: Number(item.upperPct) || 0,
+      driftPct: Number((item.actualPct - item.expectedPct).toFixed(2)),
+      isOverUpper: Boolean(item.isOverUpper),
+    }));
+
+    // 2. Normalize Thai Fund Holdings
+    const fundHoldings: UnifiedHolding[] = (fundJson.activeHoldings || []).map((item: any) => {
+      const costTHB = Number(item.costTHB) || 0;
+      const valueTHB = Number(item.valueTHB) || 0;
+      const unrealizedTHB = Number(item.unrealizedPL_THB) || 0;
+      const expectedPct = Number(item.expectedPct) || 0;
+      const actualPct = Number(item.actualPct) || 0;
+      const upperPct = expectedPct > 0 ? Number((expectedPct * 1.25).toFixed(2)) : 0;
+
+      return {
+        id: item.id,
+        symbol: item.symbol,
+        portfolio: 'Thai Mutual Fund',
+        assetClass: item.assetClass || 'Mutual Fund',
+        shares: Number(item.shares) || 0,
+        costTHB,
+        costUSD: Number((costTHB / fxRate).toFixed(2)),
+        avgCostNative: Number(item.avgNav) || 0,
+        currentPriceNative: Number(item.currentNav) || 0,
+        nativeCurrency: 'THB',
+        valueTHB,
+        valueUSD: Number((valueTHB / fxRate).toFixed(2)),
+        unrealizedPL_THB: unrealizedTHB,
+        unrealizedPL_USD: Number((unrealizedTHB / fxRate).toFixed(2)),
+        unrealizedPct: Number(item.unrealizedPct) || 0,
+        actualWeightPct: actualPct,
+        globalWeightPct: 0,
+        expectedPct,
+        upperPct,
+        driftPct: Number(item.driftPct) || Number((actualPct - expectedPct).toFixed(2)),
+        isOverUpper: upperPct > 0 && actualPct > upperPct,
+      };
+    });
+
+    const allHoldings = [...usHoldings, ...fundHoldings];
+
+    // 3. Calculate Combined Totals & Global Weights
+    const totalValueTHB = allHoldings.reduce((acc, h) => acc + h.valueTHB, 0);
+    const totalValueUSD = totalValueTHB / fxRate;
+    const totalCostTHB = allHoldings.reduce((acc, h) => acc + h.costTHB, 0);
+    const totalCostUSD = totalCostTHB / fxRate;
+
+    allHoldings.forEach((h) => {
+      h.globalWeightPct = totalValueTHB > 0 ? Number(((h.valueTHB / totalValueTHB) * 100).toFixed(2)) : 0;
+    });
+
+    allHoldings.sort((a, b) => b.valueTHB - a.valueTHB);
+
+    const unrealizedPL_THB = totalValueTHB - totalCostTHB;
+    const unrealizedPL_USD = unrealizedPL_THB / fxRate;
+    const unrealizedPct = totalCostTHB > 0 ? (unrealizedPL_THB / totalCostTHB) * 100 : 0;
+
+    const fundRealizedTHB = Number(fundJson.summary?.realizedPL_THB) || 0;
+    const usRealizedUSD = Number(usJson.summary?.realizedPL_USD) || 0;
+    const realizedPL_THB = fundRealizedTHB + usRealizedUSD * fxRate;
+    const realizedPL_USD = realizedPL_THB / fxRate;
+
+    const netDividendUSD = Number(usJson.summary?.netDividendUSD) || 0;
+    const netDividendTHB = netDividendUSD * fxRate;
+
+    const combinedProfitTHB = unrealizedPL_THB + realizedPL_THB + netDividendTHB;
+    const combinedProfitUSD = combinedProfitTHB / fxRate;
+    const combinedReturnPct = totalCostTHB > 0 ? (combinedProfitTHB / totalCostTHB) * 100 : 0;
+
+    // 4. Merge Closed / Realized History
+    const closedHistory: ClosedHistoryItem[] = [
+      ...(usJson.realizedBySymbol || []).map((r: any) => ({
+        symbol: r.symbol,
+        portfolio: r.portfolio || 'US Equity',
+        category: r.sector || 'US Stock',
+        trades: Number(r.trades) || 1,
+        realizedPL_USD: Number(r.realizedPL_USD) || 0,
+        realizedPL_THB: Number(r.realizedPL_THB) || Number(r.realizedPL_USD) * fxRate,
+      })),
+      ...(fundJson.closedRealizedHistory || []).map((r: any) => ({
+        symbol: r.symbol,
+        portfolio: 'Thai Mutual Fund',
+        category: r.assetClass || 'Mutual Fund',
+        trades: Number(r.trades) || 1,
+        realizedPL_THB: Number(r.realizedPL_THB) || 0,
+        realizedPL_USD: Number((Number(r.realizedPL_THB) / fxRate).toFixed(2)),
+      })),
+    ].sort((a, b) => b.realizedPL_THB - a.realizedPL_THB);
+
+    // 5. Merge Multi-Year History (2023 - 2026)
+    const yearMap: Record<string, HistoryPoint> = {};
+    (usJson.portfolioHistory || []).forEach((row: any) => {
+      const yr = String(row.date || '').substring(0, 4);
+      if (!yr) return;
+      if (!yearMap[yr]) {
+        yearMap[yr] = { year: yr, totalCostTHB: 0, marketValueTHB: 0, growthPortTHB: 0, dividendPortTHB: 0, thaiFundTHB: 0 };
+      }
+      yearMap[yr].totalCostTHB += Number(row.totalCostTHB) || 0;
+      yearMap[yr].marketValueTHB += Number(row.marketValueTHB) || 0;
+      if (row.portfolio === 'Growth Port') yearMap[yr].growthPortTHB += Number(row.marketValueTHB) || 0;
+      if (row.portfolio === 'Dividend Port') yearMap[yr].dividendPortTHB += Number(row.marketValueTHB) || 0;
+    });
+
+    (fundJson.portfolioHistory || []).forEach((row: any) => {
+      const yr = String(row.date || '').substring(0, 4);
+      if (!yr) return;
+      if (!yearMap[yr]) {
+        yearMap[yr] = { year: yr, totalCostTHB: 0, marketValueTHB: 0, growthPortTHB: 0, dividendPortTHB: 0, thaiFundTHB: 0 };
+      }
+      yearMap[yr].totalCostTHB += Number(row.totalCostTHB) || 0;
+      yearMap[yr].marketValueTHB += Number(row.marketValueTHB) || 0;
+      yearMap[yr].thaiFundTHB += Number(row.marketValueTHB) || 0;
+    });
+
+    const historySeries = Object.values(yearMap).sort((a, b) => a.year.localeCompare(b.year));
+
+    // 6. Dividend Details
+    const divRaw = usJson.dividendSummary || {};
+    const dividendDetails = {
+      totalGrossDivUSD: Number(divRaw.totalGrossDivUSD) || 0,
+      totalTaxUSD: Number(divRaw.totalTaxUSD) || 0,
+      totalNetDivUSD: Number(divRaw.totalNetDivUSD) || 0,
+      totalNetDivTHB: Number(divRaw.totalNetDivTHB) || Number(divRaw.totalNetDivUSD || 0) * fxRate,
+      bySymbol: divRaw.bySymbol || [],
+      byYear: divRaw.byYear || [],
+      byMonth: divRaw.byMonth || [],
+      recentPayouts: divRaw.recentPayouts || [],
+    };
+
+    const responsePayload: UnifiedDashboardData = {
+      updatedAt: new Date().toISOString(),
+      usdThbRate: fxRate,
+      summary: {
+        totalValueTHB: Math.round(totalValueTHB),
+        totalValueUSD: Number(totalValueUSD.toFixed(2)),
+        totalCostTHB: Math.round(totalCostTHB),
+        totalCostUSD: Number(totalCostUSD.toFixed(2)),
+        unrealizedPL_THB: Math.round(unrealizedPL_THB),
+        unrealizedPL_USD: Number(unrealizedPL_USD.toFixed(2)),
+        unrealizedPct: Number(unrealizedPct.toFixed(2)),
+        realizedPL_THB: Math.round(realizedPL_THB),
+        realizedPL_USD: Number(realizedPL_USD.toFixed(2)),
+        netDividendTHB: Math.round(netDividendTHB),
+        netDividendUSD: Number(netDividendUSD.toFixed(2)),
+        combinedProfitTHB: Math.round(combinedProfitTHB),
+        combinedProfitUSD: Number(combinedProfitUSD.toFixed(2)),
+        combinedReturnPct: Number(combinedReturnPct.toFixed(2)),
+      },
+      holdings: allHoldings,
+      closedHistory,
+      dividendDetails,
+      historySeries,
+    };
+
+    return NextResponse.json(responsePayload);
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'Failed to aggregate portfolio data' },
+      { status: 500 }
+    );
+  }
+}
