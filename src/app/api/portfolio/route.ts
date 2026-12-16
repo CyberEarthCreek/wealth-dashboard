@@ -28,36 +28,50 @@ export async function GET() {
 
     const fxRate = Number(usJson.meta?.usdThbRate) || 34.05;
 
-    // 1. Normalize US Holdings (รับค่า Sector จริงจาก Apps Script)
-    const usHoldings: UnifiedHolding[] = (usJson.activeHoldings || []).map((item: any) => ({
-      id: item.id,
-      symbol: item.symbol,
-      portfolio: item.portfolio === 'Dividend Port' ? 'Dividend Port' : 'Growth Port',
-      assetClass: item.sector || (item.portfolio === 'Dividend Port' ? 'US Dividend' : 'US Growth'),
-      shares: Number(item.shares) || 0,
-      costTHB: Number(item.costTHB) || 0,
-      costUSD: Number(item.costUSD) || 0,
-      avgCostNative: Number(item.avgCostUSD) || 0,
-      currentPriceNative: Number(item.currentPriceUSD) || 0,
-      nativeCurrency: 'USD',
-      valueTHB: Number(item.valueTHB) || 0,
-      valueUSD: Number(item.valueUSD) || 0,
-      unrealizedPL_THB: Number(item.unrealizedPL_THB) || 0,
-      unrealizedPL_USD: Number(item.unrealizedPL_USD) || 0,
-      unrealizedPct: Number(item.unrealizedPct) || 0,
-      actualWeightPct: Number(item.actualPct) || 0,
-      globalWeightPct: 0,
-      expectedPct: Number(item.expectedPct) || 0,
-      upperPct: Number(item.upperPct) || 0,
-      driftPct: Number((item.actualPct - item.expectedPct).toFixed(2)),
-      isOverUpper: Boolean(item.isOverUpper),
-    }));
+    // 1. Normalize US Holdings (คำนวณ Unrealized P/L ใหม่จาก Value - Cost ให้ตรงกันทั้ง USD และ THB)
+    const usHoldings: UnifiedHolding[] = (usJson.activeHoldings || []).map((item: any) => {
+      const costTHB = Number(item.costTHB) || 0;
+      const costUSD = Number(item.costUSD) || 0;
+      const valueTHB = Number(item.valueTHB) || 0;
+      const valueUSD = Number(item.valueUSD) || 0;
 
-    // 2. Normalize Thai Fund Holdings
+      const plUSD = Number((valueUSD - costUSD).toFixed(2));
+      const plTHB = Number((valueTHB - costTHB).toFixed(2));
+      const plPct = costUSD > 0 ? Number(((plUSD / costUSD) * 100).toFixed(2)) : 0;
+
+      return {
+        id: item.id,
+        symbol: item.symbol,
+        portfolio: item.portfolio === 'Dividend Port' ? 'Dividend Port' : 'Growth Port',
+        assetClass: item.sector || (item.portfolio === 'Dividend Port' ? 'US Dividend' : 'US Growth'),
+        shares: Number(item.shares) || 0,
+        costTHB,
+        costUSD,
+        avgCostNative: Number(item.avgCostUSD) || 0,
+        currentPriceNative: Number(item.currentPriceUSD) || 0,
+        nativeCurrency: 'USD',
+        valueTHB,
+        valueUSD,
+        unrealizedPL_THB: plTHB,
+        unrealizedPL_USD: plUSD,
+        unrealizedPct: plPct,
+        actualWeightPct: Number(item.actualPct) || 0,
+        globalWeightPct: 0,
+        expectedPct: Number(item.expectedPct) || 0,
+        upperPct: Number(item.upperPct) || 0,
+        driftPct: Number((Number(item.actualPct || 0) - Number(item.expectedPct || 0)).toFixed(2)),
+        isOverUpper: Boolean(item.isOverUpper),
+      };
+    });
+
+    // 2. Normalize Thai Fund Holdings (คำนวณ Unrealized P/L ใหม่จาก Value - Cost ให้สอดคล้องกัน)
     const fundHoldings: UnifiedHolding[] = (fundJson.activeHoldings || []).map((item: any) => {
       const costTHB = Number(item.costTHB) || 0;
       const valueTHB = Number(item.valueTHB) || 0;
-      const unrealizedTHB = Number(item.unrealizedPL_THB) || 0;
+      const plTHB = Number((valueTHB - costTHB).toFixed(2));
+      const plUSD = Number((plTHB / fxRate).toFixed(2));
+      const plPct = costTHB > 0 ? Number(((plTHB / costTHB) * 100).toFixed(2)) : 0;
+
       const expectedPct = Number(item.expectedPct) || 0;
       const actualPct = Number(item.actualPct) || 0;
       const upperPct = expectedPct > 0 ? Number((expectedPct * 1.25).toFixed(2)) : 0;
@@ -75,9 +89,9 @@ export async function GET() {
         nativeCurrency: 'THB',
         valueTHB,
         valueUSD: Number((valueTHB / fxRate).toFixed(2)),
-        unrealizedPL_THB: unrealizedTHB,
-        unrealizedPL_USD: Number((unrealizedTHB / fxRate).toFixed(2)),
-        unrealizedPct: Number(item.unrealizedPct) || 0,
+        unrealizedPL_THB: plTHB,
+        unrealizedPL_USD: plUSD,
+        unrealizedPct: plPct,
         actualWeightPct: actualPct,
         globalWeightPct: 0,
         expectedPct,
@@ -91,9 +105,9 @@ export async function GET() {
 
     // 3. Calculate Combined Totals & Global Weights
     const totalValueTHB = allHoldings.reduce((acc, h) => acc + h.valueTHB, 0);
-    const totalValueUSD = totalValueTHB / fxRate;
+    const totalValueUSD = allHoldings.reduce((acc, h) => acc + h.valueUSD, 0);
     const totalCostTHB = allHoldings.reduce((acc, h) => acc + h.costTHB, 0);
-    const totalCostUSD = totalCostTHB / fxRate;
+    const totalCostUSD = allHoldings.reduce((acc, h) => acc + h.costUSD, 0);
 
     allHoldings.forEach((h) => {
       h.globalWeightPct = totalValueTHB > 0 ? Number(((h.valueTHB / totalValueTHB) * 100).toFixed(2)) : 0;
@@ -102,7 +116,7 @@ export async function GET() {
     allHoldings.sort((a, b) => b.valueTHB - a.valueTHB);
 
     const unrealizedPL_THB = totalValueTHB - totalCostTHB;
-    const unrealizedPL_USD = unrealizedPL_THB / fxRate;
+    const unrealizedPL_USD = totalValueUSD - totalCostUSD;
     const unrealizedPct = totalCostTHB > 0 ? (unrealizedPL_THB / totalCostTHB) * 100 : 0;
 
     const fundRealizedTHB = Number(fundJson.summary?.realizedPL_THB) || 0;
@@ -114,7 +128,7 @@ export async function GET() {
     const netDividendTHB = netDividendUSD * fxRate;
 
     const combinedProfitTHB = unrealizedPL_THB + realizedPL_THB + netDividendTHB;
-    const combinedProfitUSD = combinedProfitTHB / fxRate;
+    const combinedProfitUSD = unrealizedPL_USD + realizedPL_USD + netDividendUSD;
     const combinedReturnPct = totalCostTHB > 0 ? (combinedProfitTHB / totalCostTHB) * 100 : 0;
 
     // 4. Merge Closed / Realized History
@@ -164,7 +178,7 @@ export async function GET() {
 
     const historySeries = Object.values(yearMap).sort((a, b) => a.year.localeCompare(b.year));
 
-    // 6. Dividend Details
+    // 6. Dividend Details (รวมทุกปี 2023–2026)
     const divRaw = usJson.dividendSummary || {};
     const dividendDetails = {
       totalGrossDivUSD: Number(divRaw.totalGrossDivUSD) || 0,
