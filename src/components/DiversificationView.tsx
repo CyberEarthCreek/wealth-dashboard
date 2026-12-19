@@ -21,11 +21,16 @@ import { formatMoney } from '@/lib/formatters';
 interface Props {
   holdings: UnifiedHolding[];
   currency: CurrencyMode;
+  onCurrencyChange?: (c: CurrencyMode) => void;
 }
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#06b6d4', '#ec4899', '#8b5cf6', '#f97316', '#14b8a6', '#eab308'];
 
-export default function DiversificationView({ holdings, currency }: Props) {
+export default function DiversificationView({
+  holdings,
+  currency,
+  onCurrencyChange,
+}: Props) {
   const [scope, setScope] = useState<PortfolioFilter>('ALL');
 
   const scopedHoldings = useMemo(() => {
@@ -92,10 +97,21 @@ export default function DiversificationView({ holdings, currency }: Props) {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
         <span className="text-xs font-semibold text-slate-300">Analyze Diversification Scope:</span>
         <div className="flex flex-wrap gap-2">
-          {(['ALL', 'Growth Port', 'Dividend Port', 'Thai Mutual Fund'] as PortfolioFilter[]).map((tab) => (
+          {(['ALL', 'Growth Port', 'Dividend Port', 'Thai Mutual Fund', 'Thai Stock'] as PortfolioFilter[]).map((tab) => (
             <button
               key={tab}
-              onClick={() => setScope(tab)}
+              onClick={() => {
+                setScope(tab);
+                if (onCurrencyChange) {
+                  if (tab === 'Growth Port' || tab === 'Dividend Port') {
+                    onCurrencyChange('USD');
+                  } else if (tab === 'Thai Stock' || tab === 'Thai Mutual Fund') {
+                    onCurrencyChange('THB');
+                  } else {
+                    onCurrencyChange(currency);
+                  }
+                }
+              }}
               className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
                 scope === tab ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
