@@ -1,10 +1,16 @@
 export type CurrencyMode = 'THB' | 'USD';
-export type PortfolioFilter = 'ALL' | 'Growth Port' | 'Dividend Port' | 'Thai Mutual Fund';
+
+export type PortfolioFilter =
+  | 'ALL'
+  | 'Growth Port'
+  | 'Dividend Port'
+  | 'Thai Mutual Fund'
+  | 'Thai Stock';
 
 export interface UnifiedHolding {
   id: string;
   symbol: string;
-  portfolio: 'Growth Port' | 'Dividend Port' | 'Thai Mutual Fund';
+  portfolio: 'Growth Port' | 'Dividend Port' | 'Thai Mutual Fund' | 'Thai Stock';
   assetClass: string;
   shares: number;
   costTHB: number;

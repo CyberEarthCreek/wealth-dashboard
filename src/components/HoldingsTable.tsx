@@ -32,7 +32,13 @@ export default function HoldingsTable({ holdings, currency, filter, onFilterChan
       });
   }, [holdings, filter, search, sortBy]);
 
-  const tabs: PortfolioFilter[] = ['ALL', 'Growth Port', 'Dividend Port', 'Thai Mutual Fund'];
+  const tabs: PortfolioFilter[] = [
+  'ALL',
+  'Growth Port',
+  'Dividend Port',
+  'Thai Mutual Fund',
+  'Thai Stock',
+  ];
 
   return (
     <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-lg">
@@ -134,14 +140,16 @@ export default function HoldingsTable({ holdings, currency, filter, onFilterChan
                       <span
                         className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
                           item.portfolio === 'Growth Port'
-                            ? 'bg-indigo-500/15 text-indigo-300'
-                            : item.portfolio === 'Dividend Port'
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : 'bg-cyan-500/15 text-cyan-300'
+                          ? 'bg-indigo-500/15 text-indigo-300'
+                          : item.portfolio === 'Dividend Port'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : item.portfolio === 'Thai Stock'
+                          ? 'bg-amber-500/15 text-amber-300'
+                          : 'bg-cyan-500/15 text-cyan-300'
                         }`}
-                      >
-                        {item.portfolio}
-                      </span>
+                     >
+                      {item.portfolio}
+                        </span>
                     </td>
                     <td className="px-3 py-3 text-right text-slate-300">
                       <div>{item.currentPriceNative.toFixed(item.nativeCurrency === 'THB' ? 4 : 2)}</div>

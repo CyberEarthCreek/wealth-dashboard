@@ -18,6 +18,14 @@ export default function DashboardPage() {
   const [currency, setCurrency] = useState<CurrencyMode>('THB');
   const [portfolioFilter, setPortfolioFilter] = useState<PortfolioFilter>('ALL');
   const [activeTab, setActiveTab] = useState<'overview' | 'dividends' | 'diversification' | 'realized'>('overview');
+  const handlePortfolioFilterChange = (nextFilter: PortfolioFilter) => {
+    setPortfolioFilter(nextFilter);
+    if (nextFilter === 'Growth Port' || nextFilter === 'Dividend Port') {
+      setCurrency('USD');
+    } else if (nextFilter === 'Thai Stock' || nextFilter === 'Thai Mutual Fund') {
+      setCurrency('THB');
+    }
+  };
 
   const fetchDashboard = async () => {
     setLoading(true);
@@ -153,10 +161,10 @@ export default function DashboardPage() {
                   holdings={data.holdings}
                   currency={currency}
                   filter={portfolioFilter}
-                  onFilterChange={setPortfolioFilter}
+                  onFilterChange={handlePortfolioFilterChange}
                 />
               </>
-            )}
+            )}  
 
             {activeTab === 'dividends' && (
               <DividendsView
@@ -168,7 +176,11 @@ export default function DashboardPage() {
             )}
 
             {activeTab === 'diversification' && (
-              <DiversificationView holdings={data.holdings} currency={currency} />
+              <DiversificationView
+                holdings={data.holdings}
+                currency={currency}
+                onCurrencyChange={setCurrency}
+              />
             )}
 
             {activeTab === 'realized' && (
