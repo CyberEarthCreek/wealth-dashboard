@@ -1,5 +1,6 @@
 'use client';
 
+import LoadingOverlay from '@/components/LoadingOverlay';
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { RefreshCw, ArrowRightLeft } from 'lucide-react';
@@ -18,6 +19,7 @@ export default function DashboardPage() {
   const [currency, setCurrency] = useState<CurrencyMode>('THB');
   const [portfolioFilter, setPortfolioFilter] = useState<PortfolioFilter>('ALL');
   const [activeTab, setActiveTab] = useState<'overview' | 'dividends' | 'diversification' | 'realized'>('overview');
+
   const handlePortfolioFilterChange = (nextFilter: PortfolioFilter) => {
     setPortfolioFilter(nextFilter);
     if (nextFilter === 'Growth Port' || nextFilter === 'Dividend Port') {
@@ -46,15 +48,9 @@ export default function DashboardPage() {
     fetchDashboard();
   }, []);
 
+  // แสดง GIF Loading Overlay ตอนเปิดเว็บครั้งแรก
   if (loading && !data) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">
-        <div className="flex items-center gap-3 text-sm">
-          <RefreshCw className="h-5 w-5 animate-spin text-indigo-500" />
-          Syncing US Equity & Thai Mutual Fund Sheets...
-        </div>
-      </div>
-    );
+    return <LoadingOverlay text="Syncing 3 portfolios..." />;
   }
 
   if (error || !data) {
@@ -77,6 +73,9 @@ export default function DashboardPage() {
 
   return (
     <main className="min-h-screen bg-slate-950 px-4 py-6 text-slate-100 sm:px-8">
+      {/* แสดง GIF Loading Overlay ทับหน้าจอระหว่างกดปุ่ม Sync */}
+      {loading && <LoadingOverlay text="Refreshing latest prices..." />}
+
       <div className="mx-auto max-w-7xl space-y-6">
         <header className="flex flex-col justify-between gap-4 border-b border-slate-800 pb-5 sm:flex-row sm:items-center">
           <div>
@@ -113,7 +112,7 @@ export default function DashboardPage() {
 
         <KpiCards summary={data.summary} currency={currency} />
 
-        {/* Spring-Animated Navigation Tabs (เหมือนในคลิป) */}
+        {/* Spring-Animated Navigation Tabs */}
         <div className="relative flex gap-6 overflow-x-auto border-b border-slate-800 text-xs font-semibold">
           {navTabs.map((tab) => {
             const isActive = activeTab === tab.id;
@@ -164,7 +163,7 @@ export default function DashboardPage() {
                   onFilterChange={handlePortfolioFilterChange}
                 />
               </>
-            )}  
+            )}
 
             {activeTab === 'dividends' && (
               <DividendsView
