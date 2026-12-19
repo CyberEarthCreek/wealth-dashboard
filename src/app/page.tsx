@@ -1,9 +1,10 @@
 'use client';
 
-import LoadingOverlay from '@/components/LoadingOverlay';
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RefreshCw, ArrowRightLeft } from 'lucide-react';
+import { RefreshCw, ArrowRightLeft, Plus } from 'lucide-react';
+import LoadingOverlay from '@/components/LoadingOverlay';
+import AddTransactionModal from '@/components/AddTransactionModal';
 import { CurrencyMode, PortfolioFilter, UnifiedDashboardData } from '@/types/portfolio';
 import KpiCards from '@/components/KpiCards';
 import AllocationCharts from '@/components/AllocationCharts';
@@ -19,6 +20,7 @@ export default function DashboardPage() {
   const [currency, setCurrency] = useState<CurrencyMode>('THB');
   const [portfolioFilter, setPortfolioFilter] = useState<PortfolioFilter>('ALL');
   const [activeTab, setActiveTab] = useState<'overview' | 'dividends' | 'diversification' | 'realized'>('overview');
+  const [isAddOpen, setIsAddOpen] = useState(false);
 
   const handlePortfolioFilterChange = (nextFilter: PortfolioFilter) => {
     setPortfolioFilter(nextFilter);
@@ -96,6 +98,15 @@ export default function DashboardPage() {
             >
               <ArrowRightLeft className="h-3.5 w-3.5" />
               Currency: {currency}
+            </motion.button>
+
+            <motion.button
+              whileTap={{ scale: 0.96 }}
+              onClick={() => setIsAddOpen(true)}
+              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add
             </motion.button>
 
             <motion.button
@@ -223,6 +234,13 @@ export default function DashboardPage() {
           </motion.div>
         </AnimatePresence>
       </div>
+
+      {/* Modal สำหรับเพิ่มรายการซื้อ/ขาย/ปันผล */}
+      <AddTransactionModal
+        isOpen={isAddOpen}
+        onClose={() => setIsAddOpen(false)}
+        onSuccess={fetchDashboard}
+      />
     </main>
   );
 }
